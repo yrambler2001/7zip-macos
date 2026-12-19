@@ -101,6 +101,9 @@ struct PanelSnapshot {
     let supportsChangeNotification: Bool
     /// Path of the outermost archive file, "" when the panel is not inside an archive.
     let archivePath: String
+    /// File name of the innermost archive (the level this folder is in), "" outside archives.
+    /// Names the sub-folder the Copy dialog proposes when extracting (docs/parity.md).
+    var innermostArchiveName = ""
     /// The volumes list (folder type "FSDrives").
     let isVolumesFolder: Bool
     /// PROPIDs hidden by default for this folder type (GetColumnVisible, 01 §3.2).

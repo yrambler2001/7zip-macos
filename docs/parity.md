@@ -42,6 +42,11 @@ pages.
   method, solid, counts, sizes, ratio) and its contents with the Details list's columns, icons and
   font, folders first; a tree instead of folder navigation. Read-only, no password prompt, capped
   at about 2 s / 10 000 entries. Options ▸ macOS ▸ *Quick Look preview for archives* (on by default).
+- **Extract from an open archive into a sub-folder** (1.3.0): when the toolbar Extract or Copy
+  (F5) takes items out of an archive into a folder, the Copy dialog has the Extract dialog's
+  sub-folder row under the path: a checkbox, on by default, and the folder name, filled in with
+  the archive's name as *Extract to "name/"* would make it. Unchecked, the items go into the path
+  as typed, as on Windows. Move, Split, Combine and copies between folders keep the plain dialog.
 - **Update check** (1.0.0): the app checks GitHub Releases for a new version at startup and from
   Help ▸ Check for Updates.
 

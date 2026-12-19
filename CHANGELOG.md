@@ -16,6 +16,9 @@ is upstream 7-Zip's (for example *7-Zip 26.03 for macOS 1.0.0*).
 - **Combine files** recognises series made by the Linux `split` utility (`xaa`, `xab`, …,
   `big.iso.aa`, …, continuing past `yz` with `zaaa` as GNU split names them), as 7zFM 26.06 does.
   The Combine dialog now shows the name of the file it will produce above the part count.
+- **Extract from an open archive** (toolbar Extract, or Copy / F5 out of an archive): the Copy
+  dialog offers the Extract dialog's sub-folder checkbox and name, checked and named after the
+  archive, so the items land in `<folder>/<archive name>/`. The path history keeps the folder.
 
 ### Changed
 
@@ -30,6 +33,16 @@ is upstream 7-Zip's (for example *7-Zip 26.03 for macOS 1.0.0*).
 - The bundled assets come from the official 7-Zip 26.06 Windows release (`7z2606-x64.exe`): new
   `7z.sfx` and `7zCon.sfx` self-extracting modules and the 26.06 help pages. The translations are
   unchanged.
+
+### Fixed
+
+- Extracting from an open archive proposed the archive's own path (`…/dvr1.zip/`) as the
+  destination; with one panel it is now the archive's folder, as on Windows
+  (Reduce_Path_To_RealFileSystemPath).
+- A destination running through a file -- `…/archive.zip/`, which was the proposal above -- failed
+  with "Cannot open output file : errno=20 : Not a directory". It is now refused with
+  "Cannot create folder", and a destination naming the open archive itself (`…/archive.zip`) with
+  "Cannot copy files onto itself" instead of overwriting it.
 
 ## [1.2.1] — 2026-10-08
 
