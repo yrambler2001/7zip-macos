@@ -8,6 +8,7 @@
 #import "Internal/SZBridgeUtils.h"
 #import "Internal/SZToolsEngine.h"
 
+#include <atomic>
 #include <pthread.h>
 
 #pragma push_macro("BOOL")
@@ -380,6 +381,10 @@ static NSString *SZRatingsLine(const CSZTotalRes &enc, const CSZTotalRes &dec)
     NSMutableArray<NSString *> *_freqLines;
     NSMutableString *_totalText;
     dispatch_semaphore_t _finished;
+    /// Set by the worker just before it signals `_finished`: NSThread.isFinished only turns true
+    /// after the thread's method has returned, so `isRunning` read right after
+    /// `waitUntilFinished` (or the delegate's finish callback) could still say YES.
+    std::atomic<bool> _workerDone;
 }
 
 - (instancetype)init
@@ -422,6 +427,7 @@ static NSString *SZRatingsLine(const CSZTotalRes &enc, const CSZTotalRes &dec)
     [_freqLines removeAllObjects];
     [_totalText setString:@""];
     _finished = dispatch_semaphore_create(0);
+    _workerDone.store(false);
 
     NSThread *thread = [[NSThread alloc] initWithTarget:self selector:@selector(workerThread) object:nil];
     thread.name = @"7-Zip benchmark";
@@ -447,7 +453,7 @@ static NSString *SZRatingsLine(const CSZTotalRes &enc, const CSZTotalRes &dec)
 
 - (BOOL)isRunning
 {
-    return _thread != nil && !_thread.isFinished;
+    return _thread != nil && !_thread.isFinished && !_workerDone.load();
 }
 
 // MARK: - worker (CThreadBenchmark::Process, :1599-1800)
@@ -582,6 +588,7 @@ static NSString *SZRatingsLine(const CSZTotalRes &enc, const CSZTotalRes &dec)
         error = text ? [SZErrors errorWithCode:SZErrorCodeEngine message:text]
                      : [SZErrors errorWithHRESULT:(uint32_t)taskResult message:nil];
     }
+    _workerDone.store(true);
     dispatch_semaphore_signal(_finished);
     id<SZBenchmarkDelegate> delegate = self.delegate;
     if (delegate)
