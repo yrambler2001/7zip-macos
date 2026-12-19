@@ -204,17 +204,23 @@ extension MainWindowController {
             ToolsAlerts.error("Cannot find file", toolsWindow)
             return
         }
-        guard let first = choice.volumeSizes.first, size > first else {
+        // 26.06: the volume count decides, not the first volume size alone
+        let numVolumes = SZSplitFile.numberOfVolumes(forSize: size,
+                                                    volumeSizes: choice.volumeSizes.map { NSNumber(value: $0) })
+        guard !choice.volumeSizes.isEmpty, numVolumes > 1 else {
+            // IDS_SPLIT_VOL_MUST_BE_SMALLER 7306
             ToolsAlerts.error(Lang.text(7306, "Volume size must be smaller than size of original file"), toolsWindow)
             return
         }
-        let numVolumes = SZSplitFile.numberOfVolumes(forSize: size,
-                                                    volumeSizes: choice.volumeSizes.map { NSNumber(value: $0) })
         if numVolumes >= 100 {
             let message = Lang.format(Lang.text(7305, "Are you sure you want to split file into {0} volumes?"),
                                       "\(numVolumes)")
             guard ToolsAlerts.confirm(title: Lang.text(7304, "Confirm Splitting"),
                                       message: message, toolsWindow) else { return }
+            if numVolumes >= 1 << 29 {
+                ToolsAlerts.error("too big number of parts", toolsWindow)      // not localized upstream
+                return
+            }
         }
 
         var path = choice.path
@@ -276,8 +282,11 @@ extension MainWindowController {
             return
         }
 
-        // AddValuePair2(IDS_PROP_FILES, count, size) + the first two and the last part
-        var info = "\(Lang.text(1032, "Files")): \(names.count)    ( \(Formatting.size(total)) bytes )\n"
+        // 26.06: the output name, an empty line, then AddValuePair2(IDS_PROP_FILES, count, size)
+        // and the first two and the last part
+        let outputName = SZSplitFile.combinedName(forFirstVolume: row.name)
+        var info = outputName + "\n\n"
+        info += "\(Lang.text(1032, "Files")): \(names.count)    ( \(Formatting.size(total)) bytes )\n"
         info += items.folderPath
         for name in names.prefix(2) { info += "\n  " + name }
         if names.count > 3 { info += "\n  ..." }
@@ -300,7 +309,6 @@ extension MainWindowController {
             ToolsAlerts.error(Lang.format(Lang.text(3003, "Cannot create folder '{0}'"), path), toolsWindow)
             return
         }
-        let outputName = SZSplitFile.combinedName(forFirstVolume: row.name)
         let outputPath = path + outputName
         if FileManager.default.fileExists(atPath: outputPath) {
             ToolsAlerts.error(Lang.format(Lang.text(3008, "File {0} is already exist"), outputPath), toolsWindow)

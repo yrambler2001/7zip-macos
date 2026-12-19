@@ -72,8 +72,42 @@ final class SplitCombineTests: XCTestCase {
         XCTAssertEqual(unchanged as String?, "x.")
         XCTAssertFalse(SZSplitFile.parseFirstVolumeName("data.bin.002", unchangedPart: &unchanged))
         XCTAssertFalse(SZSplitFile.parseFirstVolumeName("data.bin", unchangedPart: &unchanged))
-        // trailing dots trimmed, empty falls back to "file"
-        XCTAssertEqual(SZSplitFile.combinedName(forFirstVolume: "...001"), "file")
+        // CSplitVolName (26.06): one trailing dot dropped, empty falls back to "file";
+        // the counter must follow a dot, and a series may also start at .000
+        XCTAssertEqual(SZSplitFile.combinedName(forFirstVolume: ".001"), "file")
+        XCTAssertFalse(SZSplitFile.parseFirstVolumeName("data001", unchangedPart: &unchanged))
+        XCTAssertTrue(SZSplitFile.parseFirstVolumeName("data.000", unchangedPart: &unchanged))
+        // Linux split names
+        XCTAssertTrue(SZSplitFile.parseFirstVolumeName("big.iso.aa", unchangedPart: &unchanged))
+        XCTAssertEqual(unchanged as String?, "big.iso.")
+        XCTAssertEqual(SZSplitFile.combinedName(forFirstVolume: "big.iso.aa"), "big.iso")
+        XCTAssertTrue(SZSplitFile.parseFirstVolumeName("xaa", unchangedPart: &unchanged))
+        XCTAssertEqual(unchanged as String?, "x")
+        XCTAssertEqual(SZSplitFile.combinedName(forFirstVolume: "xaa"), "x")
+        XCTAssertTrue(SZSplitFile.parseFirstVolumeName("PART.AA", unchangedPart: &unchanged))
+        XCTAssertFalse(SZSplitFile.parseFirstVolumeName("big.iso.ab", unchangedPart: &unchanged))
+    }
+
+    /// GNU split (default 2-letter suffixes): aa ... yz, then zaaa, zaab ...
+    func testLinuxSplitSeries() throws {
+        let dir = try tempDir("linuxsplit")
+        let letters = Array("abcdefghijklmnopqrstuvwxyz")
+        var expected = [String]()
+        for a in letters.prefix(25) { for b in letters { expected.append("x\(a)\(b)") } }
+        expected += ["xzaaa", "xzaab"]
+        for name in expected {
+            FileManager.default.createFile(atPath: (dir as NSString).appendingPathComponent(name),
+                                           contents: Data([1]))
+        }
+        XCTAssertEqual(SZSplitFile.volumeNames(forFirstVolume: "xaa", in: dir), expected)
+
+        // a short series stops at the first gap
+        let dir2 = try tempDir("linuxsplit2")
+        for name in ["f.aa", "f.ab", "f.ac", "f.ae"] {
+            FileManager.default.createFile(atPath: (dir2 as NSString).appendingPathComponent(name),
+                                           contents: Data([2]))
+        }
+        XCTAssertEqual(SZSplitFile.volumeNames(forFirstVolume: "f.aa", in: dir2), ["f.aa", "f.ab", "f.ac"])
     }
 
     // MARK: split then combine

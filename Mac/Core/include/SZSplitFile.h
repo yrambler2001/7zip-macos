@@ -44,20 +44,22 @@ FOUNDATION_EXPORT NSArray<NSString *> *SZSplitVolumePresets(void);
                   error:(NSError **)error
     NS_SWIFT_NAME(split(at:volumeBasePath:volumeSizes:progress:));
 
-/// CVolSeqName::ParseName: YES when `name` ends in `0…01` (digits only, value 1), i.e. it
-/// is the first volume of a series. `unchangedPart` receives the name without the number.
+/// CSplitVolName::ParseName (MultiStream.h): YES when `name` is the first part of a series:
+/// `<name>.0…01` or `<name>.0…00` (7-Zip), or `<name>a…a` / `<name>A…A` with at least two
+/// letters (Linux `split`, since 26.06). `unchangedPart` receives the name before the counter.
 + (BOOL)parseFirstVolumeName:(NSString *)name
                unchangedPart:(NSString * _Nullable * _Nullable)unchangedPart
     NS_SWIFT_NAME(parseFirstVolumeName(_:unchangedPart:));
 
 /// The consecutive volumes of the series starting at `firstName` inside `directory`, in
-/// order, stopping at the first gap (CApp::Combine, PanelSplitFile.cpp:455-470).
+/// order, stopping at the first gap (CApp::Combine with CSplitVolName, PanelSplitFile.cpp
+/// 26.06). Linux `split` series continue past `yz` with `zaaa`, as GNU split names them.
 + (NSArray<NSString *> *)volumeNamesForFirstVolume:(NSString *)firstName
                                        inDirectory:(NSString *)directory
     NS_SWIFT_NAME(volumeNames(forFirstVolume:in:));
 
-/// The output name Combine proposes: the first volume's name without the numeric extension,
-/// trailing dots trimmed, "file" when nothing is left.
+/// The output name Combine proposes (CSplitVolName::Generate_SubName): the first volume's
+/// name without the counter, one trailing dot dropped, "file" when nothing is left.
 + (NSString *)combinedNameForFirstVolume:(NSString *)firstName
     NS_SWIFT_NAME(combinedName(forFirstVolume:));
 
