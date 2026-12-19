@@ -5,6 +5,32 @@ All notable changes to 7-Zip for macOS are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) for its own version; the engine version
 is upstream 7-Zip's (for example *7-Zip 26.03 for macOS 1.0.0*).
 
+## [1.3.0] — unreleased
+
+7-Zip 26.06 for macOS 1.3.0: the engine updated to
+[7-Zip 26.06](https://github.com/ip7z/7zip/releases/tag/26.06) (2026-11-06), which includes 26.05
+(2026-10-21).
+
+### Added
+
+- **Combine files** recognises series made by the Linux `split` utility (`xaa`, `xab`, …,
+  `big.iso.aa`, …, continuing past `yz` with `zaaa` as GNU split names them), as 7zFM 26.06 does.
+  The Combine dialog now shows the name of the file it will produce above the part count.
+
+### Changed
+
+- Updated the engine to 7-Zip 26.06 (with 26.05). Upstream's summary: improved unpacking of Z
+  archives and Mach-O files, improved support for split files created by Linux `split`, and bug and
+  vulnerability fixes; the Mach-O, Z, MSLZ, Split, Shrink, Cab, Quantum, PE and UDF code was largely
+  rewritten. No format, extension, command-line switch, menu item or dialog control was added or
+  removed.
+- **Split file** decides by the number of parts, as 26.06 does, and refuses a split into 2^29 parts
+  or more. **Combine files** only takes a numbered first part whose number follows a dot
+  (`name.001`, also `name.000`), and drops one trailing dot from the output name.
+- The bundled assets come from the official 7-Zip 26.06 Windows release (`7z2606-x64.exe`): new
+  `7z.sfx` and `7zCon.sfx` self-extracting modules and the 26.06 help pages. The translations are
+  unchanged.
+
 ## [1.2.1] — 2026-10-08
 
 7-Zip 26.04 for macOS 1.2.1: Quick Look preview fix.
@@ -196,6 +222,7 @@ First public release: a native macOS port of the 7-Zip File Manager on the 7-Zip
   behaves correctly on macOS; Windows behaviour is unchanged. See
   [Mac/docs/upstream-patches.md](Mac/docs/upstream-patches.md).
 
+[1.3.0]: https://github.com/yrambler2001/7zip-macos/releases/tag/v1.3.0
 [1.2.1]: https://github.com/yrambler2001/7zip-macos/releases/tag/v1.2.1
 [1.2.0]: https://github.com/yrambler2001/7zip-macos/releases/tag/v1.2.0
 [1.1.3]: https://github.com/yrambler2001/7zip-macos/releases/tag/v1.1.3

@@ -1,8 +1,12 @@
 // SZSplitFile.mm -- see SZSplitFile.h. CThreadSplit / CThreadCombine and SplitUtils.cpp
-// ported to POSIX file I/O.
+// ported to POSIX file I/O. Combine's volume naming is upstream's own CSplitVolName
+// (Archive/Common/MultiStream.h, 7-Zip 26.06), used as is.
 
 #import "SZSplitFile.h"
 #import "SZError.h"
+#import "Internal/SZBridgeUtils.h"
+
+#include "../../CPP/7zip/Archive/Common/MultiStream.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -40,7 +44,7 @@ static BOOL SZCheckBreak(id<SZProgressDelegate> progress)
     return progress != nil && [progress progressCheckBreak];
 }
 
-/// CVolSeqName: the "000" counter, widened so that `numVolumes` fits.
+/// CVolSeqName (PanelSplitFile.cpp:31-63): the "000" counter, widened so that `numVolumes` fits.
 @interface SZVolSeqName : NSObject
 @property (nonatomic, copy) NSString *unchangedPart;
 @property (nonatomic, copy) NSString *changedPart;
@@ -162,7 +166,7 @@ static BOOL SZCheckBreak(id<SZProgressDelegate> progress)
 
 + (uint64_t)numberOfVolumesForSize:(uint64_t)size volumeSizes:(NSArray<NSNumber *> *)volumeSizes
 {
-    // GetNumberOfVolumes (SplitUtils.cpp:83-98)
+    // GetNumberOfVolumes (PanelSplitFile.cpp:221-240 since 26.06)
     if (size == 0 || volumeSizes.count == 0)
         return 1;
     uint64_t rest = size;
@@ -217,6 +221,9 @@ static BOOL SZCheckBreak(id<SZProgressDelegate> progress)
         [progress progressSetTotal:length];
         if ([progress respondsToSelector:@selector(progressSetStatus:)])
             [progress progressSetStatus:(SZProgressStatus)7303];   // IDS_SPLITTING
+        // sync.Set_NumFilesTotal(NumVolumes) (26.06)
+        if (numVolumes != NSNotFound && [progress respondsToSelector:@selector(progressSetTotalFiles:)])
+            [progress progressSetTotalFiles:numVolumes];
     }
 
     SZVolSeqName *seq = [SZVolSeqName new];
@@ -348,60 +355,78 @@ static BOOL SZCheckBreak(id<SZProgressDelegate> progress)
     return YES;
 }
 
+/// CSplitVolName::ParseName on `name`; NO when it is not the first part of a series.
+static BOOL SZParseSplitVolName(NSString *name, CSplitVolName &seq)
+{
+    seq.Name = SZUStringFromNSString(name);
+    if (!seq.ParseName())
+        return NO;
+    seq.IsComplicated = false;   // read by the Combine loop before the first GetNextName
+    return YES;
+}
+
+/// seq.GenerateName(), then whether that name is a file (not a folder) in `directory`.
+static BOOL SZGenerateNameIsFile(CSplitVolName &seq, NSString *directory)
+{
+    seq.GenerateName();
+    BOOL isDir = NO;
+    NSString *full = [directory stringByAppendingPathComponent:SZStringFromUString(seq.Name)];
+    return [NSFileManager.defaultManager fileExistsAtPath:full isDirectory:&isDir] && !isDir;
+}
+
 + (BOOL)parseFirstVolumeName:(NSString *)name
                unchangedPart:(NSString * _Nullable * _Nullable)unchangedPart
 {
-    // CVolSeqName::ParseName (PanelSplitFile.cpp:45-58)
-    if (name.length < 2)
+    // CSplitVolName::ParseName (MultiStream.h, 26.06): "<name>.<0…0[01]>" (7-Zip) or
+    // "<name>a…a" / "<name>A…A" (Linux split)
+    CSplitVolName seq;
+    if (!SZParseSplitVolName(name, seq))
         return NO;
-    if ([name characterAtIndex:name.length - 1] != '1')
-        return NO;
-    if ([name characterAtIndex:name.length - 2] != '0')
-        return NO;
-    NSUInteger pos = name.length - 2;
-    while (pos > 0 && [name characterAtIndex:pos - 1] == '0')
-        pos--;
     if (unchangedPart)
-        *unchangedPart = [name substringToIndex:pos];
+    {
+        UString s;
+        s.SetFrom(seq.Name, seq.ChangedPos);
+        *unchangedPart = SZStringFromUString(s);
+    }
     return YES;
 }
 
 + (NSArray<NSString *> *)volumeNamesForFirstVolume:(NSString *)firstName
                                        inDirectory:(NSString *)directory
 {
-    NSString *unchanged = nil;
-    if (![self parseFirstVolumeName:firstName unchangedPart:&unchanged])
+    // CApp::Combine (PanelSplitFile.cpp:461-497, 26.06)
+    CSplitVolName seq;
+    if (!SZParseSplitVolName(firstName, seq))
         return @[];
-    SZVolSeqName *seq = [SZVolSeqName new];
-    seq.unchangedPart = unchanged ?: @"";
-    seq.changedPart = [firstName substringFromIndex:(unchanged ?: @"").length];
 
     NSMutableArray<NSString *> *names = [NSMutableArray array];
-    NSString *next = firstName;
-    NSFileManager *fm = NSFileManager.defaultManager;
     for (;;)
     {
-        NSString *full = [directory stringByAppendingPathComponent:next];
-        BOOL isDir = NO;
-        if (![fm fileExistsAtPath:full isDirectory:&isDir] || isDir)
+        if (!SZGenerateNameIsFile(seq, directory))
+        {
+            if (!seq.IsComplicated)
+                break;
+            seq.AddPostfix_2Chars();      // linux split: "yz" is followed by "zaaa"
+            if (!SZGenerateNameIsFile(seq, directory))
+                break;
+        }
+        [names addObject:SZStringFromUString(seq.Name)];
+        if (!seq.GetNextName())
             break;
-        [names addObject:next];
-        next = [seq nextName];
     }
     return names;
 }
 
 + (NSString *)combinedNameForFirstVolume:(NSString *)firstName
 {
-    NSString *unchanged = nil;
-    if (![self parseFirstVolumeName:firstName unchangedPart:&unchanged])
-        unchanged = firstName;
-    NSMutableString *out = [NSMutableString stringWithString:unchanged ?: @""];
-    while (out.length != 0 && [out characterAtIndex:out.length - 1] == '.')
-        [out deleteCharactersInRange:NSMakeRange(out.length - 1, 1)];
-    if (out.length == 0)
-        return @"file";
-    return out;
+    // CSplitVolName::Generate_SubName: the name before the counter, one trailing dot
+    // dropped, "file" when nothing is left
+    CSplitVolName seq;
+    if (!SZParseSplitVolName(firstName, seq))
+        return firstName;
+    UString s;
+    seq.Generate_SubName(s);
+    return SZStringFromUString(s);
 }
 
 + (BOOL)combineVolumes:(NSArray<NSString *> *)names
@@ -449,14 +474,18 @@ static BOOL SZCheckBreak(id<SZProgressDelegate> progress)
     for (NSString *name in names)
     {
         NSString *full = [directory stringByAppendingPathComponent:name];
+        // sync.Set_NumFilesCur(i); sync.Set_FilePath(nextName) before the open (26.06)
+        if (progress)
+        {
+            [progress progressSetNumFilesProcessed:done];
+            [progress progressSetCurrentFile:full isDirectory:NO];
+        }
         const int in = open(full.fileSystemRepresentation, O_RDONLY);
         if (in < 0)
         {
             failure = SZPosixError(errno, full);
             break;
         }
-        if (progress)
-            [progress progressSetCurrentFile:full isDirectory:NO];
         for (;;)
         {
             if (SZCheckBreak(progress))
