@@ -606,6 +606,7 @@ final class PanelViewController: NSViewController, NSMenuItemValidation {
                              supportsCompare: supportsCompare,
                              sortParams: params)
         snapshot.isCaseSensitive = isFS && SZFolder.volumeIsCaseSensitive(atPath: folder.fullPath)
+        snapshot.innermostArchiveName = folder.archive.map { ($0.path as NSString).lastPathComponent } ?? ""
         return snapshot
     }
 

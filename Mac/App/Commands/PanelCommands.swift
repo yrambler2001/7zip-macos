@@ -44,13 +44,36 @@ extension MainWindowController {
         } else if let destinationSnapshot {
             proposal = destinationSnapshot.fullPath
         } else {
-            proposal = sourceSnapshot.fullPath
+            // App.cpp:611-613: with one panel the proposal is Reduce_Path_To_RealFileSystemPath of
+            // the panel's path, so inside "/a/b/x.zip/sub/" it is the archive's folder "/a/b/".
+            proposal = Self.realFileSystemFolder(sourceSnapshot.fullPath)
         }
         let info = PanelFormat.itemsInfo(rows: rowIndices.map { source.rows[$0] }, folderPrefix: sourceSnapshot.fullPath)
-        guard let typed = CopyMoveDialog.run(move: move, value: proposal, history: Settings.copyHistory,
-                                             info: info, parent: window) else { return }
+        // macOS addition (docs/parity.md): Copy / toolbar Extract out of an archive into the file
+        // system offers the Extract dialog's sub-folder row, checked, named after the archive.
+        let extractsToFileSystem = sourceSnapshot.isArchive && !move && !copyToSame
+            && (destinationSnapshot.map { !$0.isArchive } ?? true)
+        let typed: String
+        var folderName: String?
+        if extractsToFileSystem {
+            let name = ArchiveNaming.subfolderNameForExtract(sourceSnapshot.innermostArchiveName)
+            guard let answer = CopyMoveDialog.runExtract(value: proposal, history: Settings.copyHistory,
+                                                         info: info, folderName: name, parent: window) else { return }
+            typed = answer.path
+            folderName = answer.folderName
+        } else {
+            guard let answer = CopyMoveDialog.run(move: move, value: proposal, history: Settings.copyHistory,
+                                                  info: info, parent: window) else { return }
+            typed = answer
+        }
         var destination = typed.trimmingCharacters(in: .whitespaces)
         guard !destination.isEmpty else { return }
+        // The history keeps the folder the user picked, not the sub-folder (as Extract's does).
+        var historyPath: String?
+        if let folderName {
+            historyPath = destination
+            destination = (destination.hasSuffix("/") ? destination : destination + "/") + folderName + "/"
+        }
 
         // FS -> archive: the destination is the other panel's archive folder, so the *target*
         // panel re-packs (IFolderOperations::CopyFrom).
@@ -69,6 +92,9 @@ extension MainWindowController {
             return
         }
 
+        // A trailing separator means "a folder" (App.cpp:705-712 only splits off a new name when
+        // there is none); NSString's path methods drop it, so it is remembered here.
+        let wantsFolder = destination.hasSuffix("/")
         destination = (destination as NSString).expandingTildeInPath
         if !(destination as NSString).isAbsolutePath {
             // relative paths are resolved against the source file-system folder
@@ -81,6 +107,17 @@ extension MainWindowController {
         var finalPath = destination
         if exists && isDirectory.boolValue {
             finalPath = destination.hasSuffix("/") ? destination : destination + "/"
+        } else if exists && wantsFolder {
+            // "/a/b/x.zip/": a file where a folder is asked for (the archive itself, typically).
+            // Windows fails to create the folder here; never treat the file as the target.
+            source.showError(message: Lang.format(Lang.text(3003, "Cannot create folder '{0}'"), destination + "/"))
+            return
+        } else if exists, sourceSnapshot.isArchive,
+                  Self.samePath(destination, ExtractCommands.realFileSystemPath(sourceSnapshot.fullPath)) {
+            // The archive being browsed: Windows keeps it open and locked so the copy fails; on
+            // macOS it would be overwritten while open.
+            source.showError(message: "Cannot copy files onto itself")    // not a lang string on Windows
+            return
         } else if exists {
             // an existing file: only a single item may be copied onto it
             if rowIndices.count != 1 {
@@ -90,7 +127,9 @@ extension MainWindowController {
         } else {
             let parent = (destination as NSString).deletingLastPathComponent
             let single = rowIndices.count == 1
-            if manager.fileExists(atPath: parent) && single && !destination.hasSuffix("/") {
+            var parentIsFolder: ObjCBool = false
+            if manager.fileExists(atPath: parent, isDirectory: &parentIsFolder), parentIsFolder.boolValue,
+               single && !wantsFolder {
                 finalPath = destination                              // rename-on-copy
             } else {
                 do {
@@ -110,7 +149,7 @@ extension MainWindowController {
             return
         }
         if source.copyItemsOut(rowIndices: rowIndices, to: finalPath, move: move) {
-            Settings.addToCopyHistory(finalPath)
+            Settings.addToCopyHistory(historyPath ?? finalPath)
             destinationPanel?.refreshAfterOperation()
             if numPanels == 1 { source.refreshAfterOperation() }
         }
@@ -130,6 +169,22 @@ extension MainWindowController {
             // copyItemsOut killed the selection, so the rows captured before the copy are used.
             source.deleteItems(rowIndices: rowIndices, toTrash: false, confirm: false)
         }
+    }
+
+    /// Reduce_Path_To_RealFileSystemPath (App.cpp:420-442): cut `path` back to the nearest folder
+    /// that exists on disk (following links), with a trailing "/"; "/" when nothing is left.
+    static func realFileSystemFolder(_ path: String) -> String {
+        var current = path
+        while current.count > 1, current.hasSuffix("/") { current.removeLast() }
+        let manager = FileManager.default
+        while !current.isEmpty, current != "/" {
+            var isDirectory: ObjCBool = false
+            if manager.fileExists(atPath: current, isDirectory: &isDirectory), isDirectory.boolValue {
+                return current + "/"
+            }
+            current = (current as NSString).deletingLastPathComponent
+        }
+        return "/"
     }
 
     /// CompareFileNames(a, b) == 0 for two file-system folder paths, on the volume of `b`.
